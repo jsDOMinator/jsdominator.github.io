@@ -1,0 +1,1214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Brawl Stars II - Knockout Map</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Lilita+One&display=swap');
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+
+  /* ---------- Moving black gradient background ---------- */
+  #bg {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    background: radial-gradient(120% 120% at 50% 0%, #0d1018 0%, #04050a 55%, #000 100%);
+  }
+  #bg::before, #bg::after {
+    content: "";
+    position: absolute;
+    width: 140vmax;
+    height: 140vmax;
+    left: 50%;
+    top: 50%;
+    margin: -70vmax 0 0 -70vmax;
+    will-change: transform;
+  }
+  #bg::before {
+    background:
+      radial-gradient(closest-side, rgba(88, 76, 255, 0.28), transparent 70%) 25% 30% / 60% 60% no-repeat,
+      radial-gradient(closest-side, rgba(0, 190, 255, 0.18), transparent 70%) 75% 65% / 55% 55% no-repeat;
+    animation: bgSpin 40s linear infinite;
+  }
+  #bg::after {
+    background:
+      radial-gradient(closest-side, rgba(190, 60, 255, 0.20), transparent 70%) 65% 25% / 50% 50% no-repeat,
+      radial-gradient(closest-side, rgba(40, 90, 255, 0.18), transparent 70%) 30% 75% / 60% 60% no-repeat;
+    animation: bgSpin 58s linear infinite reverse;
+  }
+  @keyframes bgSpin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    #bg::before, #bg::after { animation: none; }
+  }
+
+  /* ---------- The game: a phone-shaped screen, scaled to fit the window ---------- */
+  /* Logical size is fixed (keep in sync with GAME_W / GAME_H below); JS sets --s to fit the window. */
+  #device {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: 1560px;
+    height: 720px;
+    transform: translate(-50%, -50%) scale(var(--s, 1));
+    transform-origin: center;
+    z-index: 1;
+    overflow: hidden;
+    isolation: isolate;
+    container-type: size;               /* lets the game use cqw / cqh instead of vw / vh */
+    background: #000;
+    border-radius: 90px;
+    box-shadow:
+      0 0 0 10px #0a0a0c,
+      0 0 0 12px #34343c,
+      0 0 0 13px #000,
+      0 40px 120px rgba(0, 0, 0, 0.85),
+      0 0 160px rgba(90, 110, 255, 0.18);
+  }
+  body { font-family: 'Lilita One', sans-serif; }
+  canvas { display: block; position: absolute; left: 0; top: 0; z-index: 0; }
+
+  .outlined {
+    color: white;
+    -webkit-text-stroke: 6px black;
+    paint-order: stroke fill;
+    text-shadow: 0 4px 0 rgba(0, 0, 0, 0.6);
+    text-transform: uppercase;
+    margin: 0;
+    line-height: 1;
+  }
+
+  /* ---------- Intro overlay ---------- */
+  #intro {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    background: rgba(8, 12, 24, 0.68);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    transition: opacity 0.25s ease;
+  }
+  #intro.fadeOut { opacity: 0; pointer-events: none; }
+  #arena { position: relative; }
+  #arena { transform: scale(0.92); }
+
+  #battleCards {
+    display: grid;
+    grid-template-columns: repeat(3, 248px);
+    grid-auto-rows: 328px;
+    row-gap: 53px;
+    justify-content: center;
+    align-content: center;
+  }
+  #vs {
+    position: absolute;
+    left: 50%;
+    top: 54%;
+    transform: translate(-50%, -50%) rotate(-6deg);
+    font-size: 70px;
+    text-shadow: 4pt 6pt 0pt black;
+    color: white;
+    z-index: 5000;
+    pointer-events: none;
+  }
+  .cell { position: relative; width: 328px; height: 328px; }
+  .cardScale {
+    position: absolute;
+    top: 0; left: 0;
+    width: 547px; height: 547px;
+    transform: scale(0.6);
+    transform-origin: top left;
+  }
+
+  #matchStarts {
+    position: absolute;
+    right: -10pt;
+    bottom: -20pt;
+    width: 320px;
+    height: 160px;
+    box-sizing: border-box;
+    transform: rotate(-6deg);
+    padding: 0 16px 16px 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    z-index: 6000;
+    transition: opacity 0.2s ease;
+  }
+  #matchStarts::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: black;
+    clip-path: polygon(100% 0, 100% 100%, 0 100%);
+    z-index: -1;
+  }
+  #matchStarts.hidden { opacity: 0; }
+  #matchText {
+    font-size: 30px;
+    text-align: right;
+    text-transform: none;
+    -webkit-text-stroke: 4px black;
+  }
+  #countdown {
+    font-size: 88px;
+    -webkit-text-stroke: 7px black;
+  }
+
+  /* ---------- Name + health plates over the brawlers (Brawl Stars in-game style) ---------- */
+  #plates {
+    position: absolute;
+    inset: 0;
+    z-index: 25;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+  #plates.show { opacity: 1; }
+  .plate {
+    --nameFill: #ff8f84; --nameStroke: #3a0b0b; --edge: #2a0707;
+    --track: #4a1313; --hi: #ff9a8e; --fill: #e0382c;
+    position: absolute;
+    left: 0; top: 0;
+    width: 116px;
+    margin-left: -58px;
+    margin-top: -45px;                 /* plate height: the anchor is the bottom centre */
+    transform-origin: 50% 100%;
+    will-change: transform;
+    visibility: hidden;
+  }
+  .plate.ally {                        /* teammates: blue */
+    --nameFill: #7fe3ff; --nameStroke: #1a1c5a; --edge: #0d1148;
+    --track: #1a2170; --hi: #a8efff; --fill: #2fb6f2;
+  }
+  .plate.you {                         /* you: green */
+    --nameFill: #a9ff8d; --nameStroke: #0b3a12; --edge: #06240c;
+    --track: #12361a; --hi: #a6ff8a; --fill: #36c92c;
+  }
+  .plateName {
+    height: 21px;
+    line-height: 21px;
+    text-align: center;
+    font-size: 22px;
+    white-space: nowrap;
+    color: var(--nameFill);
+    -webkit-text-stroke: 5px var(--nameStroke);
+    paint-order: stroke fill;
+    text-shadow: 0 2px 0 var(--nameStroke);
+  }
+  .plateBar {
+    position: relative;
+    box-sizing: border-box;
+    height: 23px;
+    margin-top: 1px;
+    padding: 3px;
+    border: 2px solid var(--edge);
+    border-radius: 12px;
+    background: var(--track);
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  }
+  .plateFill {
+    height: 100%;
+    width: 100%;
+    min-width: 0;
+    border-radius: 8px;
+    transition: width 0.2s ease;
+    background: linear-gradient(var(--hi) 0 38%, var(--fill) 38% 100%);
+  }
+  .plateHp {
+    position: absolute;
+    left: 50%;
+    top: 0%;
+    transform: translate(-50%, -52%);
+    font-size: 20px;
+    line-height: 1;
+    white-space: nowrap;
+    color: #fff;
+    -webkit-text-stroke: 6px var(--edge);
+    paint-order: stroke fill;
+  }
+
+  /* ---------- Camera slider ---------- */
+  #camPanel {
+    position: absolute;
+    right: 34px;
+    top: 50%;
+    height: 62%;
+    transform: translateY(-50%);
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 32px 14px;               /* room for the knob at both ends */
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.4s ease;
+  }
+  #camPanel.show { opacity: 1; pointer-events: auto; }
+  #camTrack {
+    position: relative;
+    flex: 1;
+    width: 30px;
+    box-sizing: border-box;
+    background: #5a0b2f;
+    border: 4px solid #1b0610;
+    border-radius: 16px;
+    box-shadow: inset 4px 0 0 rgba(0, 0, 0, 0.3), 0 3px 0 rgba(0, 0, 0, 0.45);
+    touch-action: none;
+    cursor: pointer;
+    outline: none;
+  }
+  #camFill {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 0%;
+    background: linear-gradient(90deg, #ffa63f, #f0801c);
+    border-radius: 12px;
+  }
+  #camKnob {
+    position: absolute;
+    left: 50%;
+    bottom: 0%;
+    width: 58px;
+    height: 58px;
+    transform: translate(-50%, 50%);
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 5px solid #1b0610;
+    background: radial-gradient(circle at 35% 30%, #fff1d2, #ffb347 45%, #f0801c 80%);
+    box-shadow: 0 5px 0 rgba(0, 0, 0, 0.5);
+  }
+  #camTrack:focus-visible #camKnob { border-color: #fff; }
+
+  /* ---------- Loading screen ---------- */
+  #loading {
+    position: absolute;
+    inset: 0;
+    z-index: 9000;
+    background: #170b33 center / cover no-repeat;
+    transition: opacity 0.4s ease;
+  }
+  #loading.done { opacity: 0; pointer-events: none; }
+  #loadingBar {
+    position: absolute;
+    left: 50%;
+    bottom: 8cqh;
+    transform: translateX(-50%);
+    width: clamp(260px, 26cqw, 620px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.2cqh;
+  }
+  #loadingPct {
+    font-size: clamp(34px, 4.4cqw, 84px);
+    -webkit-text-stroke: clamp(6px, 0.55cqw, 11px) black;
+    text-shadow: 0 0.07em 0 rgba(0, 0, 0, 0.55);
+  }
+  #loadingTrack {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 8.7 / 1;
+    box-sizing: border-box;
+    background: #5a0b2f;
+    border: clamp(3px, 0.25cqw, 5px) solid #1b0610;
+    border-radius: clamp(4px, 0.4cqw, 8px);
+    box-shadow: inset 0 4px 0 rgba(0, 0, 0, 0.3), 0 3px 0 rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+  }
+  #loadingFill {
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 0%;
+    background: linear-gradient(#ffa63f, #f0801c);
+    overflow: hidden;
+  }
+  /* lighter band + white sliver on the leading edge of the bar */
+  #loadingFill::after {
+    content: "";
+    position: absolute;
+    right: 0; top: 0; bottom: 0;
+    width: clamp(9px, 1cqw, 20px);
+    background: linear-gradient(90deg, #ffd8a6 0 62%, #ffffff 62% 100%);
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="bg"></div>
+<div id="device">
+
+<!-- Loading screen (random background, progress bar) -->
+<div id="loading">
+  <div id="loadingBar">
+    <div id="loadingPct" class="outlined">0%</div>
+    <div id="loadingTrack"><div id="loadingFill"></div></div>
+  </div>
+</div>
+
+<!-- Name + health plates (positioned over the brawlers by the render loop) -->
+<div id="plates"></div>
+
+<!-- Camera slider: normal view <-> third person -->
+<div id="camPanel">
+  <div id="camTrack" role="slider" aria-orientation="vertical" aria-label="Camera"
+       aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+    <div id="camFill"></div>
+    <div id="camKnob"></div>
+  </div>
+</div>
+
+<!-- Intro: battle cards + countdown -->
+<div id="intro">
+  <div id="arena">
+    <div id="battleCards"></div>
+    <div id="vs" class="outlined">VS</div>
+  </div>
+  <div id="matchStarts">
+    <div id="matchText" class="outlined">Match<br>starts in</div>
+    <div id="countdown" class="outlined"></div>
+  </div>
+</div>
+
+</div><!-- /#device -->
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+// The game runs on a fixed phone-sized screen (landscape, iPhone proportions) that is
+// scaled to fit whatever window it's in. Keep in sync with #device in the CSS.
+const GAME_W = 1560, GAME_H = 720;
+const device = document.getElementById('device');
+device.style.width = GAME_W + 'px';
+device.style.height = GAME_H + 'px';
+let uiScale = 1;
+function fitDevice() {
+  const margin = 28;   // breathing room around the phone
+  uiScale = Math.max(0.1, Math.min((window.innerWidth - margin * 2) / GAME_W, (window.innerHeight - margin * 2) / GAME_H));
+  device.style.setProperty('--s', uiScale);
+}
+fitDevice();
+window.addEventListener('resize', fitDevice);
+
+// ---- 2D image folders (relative to index.html). Folder names are case-sensitive on most servers. ----
+const IMG_LOADING = 'Assets/2d/Loading Screen/shade.webp';
+const IMG_BATTLE_CARD = 'Assets/2d/Battle Card/';
+// not visible in the new folder tree, so these are guesses: change them if the battle-card portraits / icons live elsewhere
+const IMG_BRAWLER = 'Assets/2d/Brawlers/';
+const IMG_ELEMENT = 'Assets/2d/Element Icons/';
+const IMG_BRAWLER_ICON = 'Assets/2d/Brawler Icons/';
+const IMG_PLAYER_ICON = 'Assets/2d/Player Icons/';
+
+// Loading screen background: Assets/2d/Loading Screen/shade.webp
+const loadingEl = document.getElementById('loading');
+loadingEl.style.backgroundImage = `url("${IMG_LOADING}")`;
+
+/* =====================================================================
+   INTRO (battle cards + countdown)
+   ===================================================================== */
+const playersAmount = 6;
+const matchStartSeconds = 3;
+
+const battleCards = document.getElementById('battleCards');
+
+const brawlerStyles = {
+  shelly: "position: absolute; z-index: 2; width: 300px; height: 550px; object-fit: cover; object-position: top; bottom: -30pt; left: 50%; transform: translateX(-50%);",
+  bull:   "position: absolute; z-index: 2; width: 420px; height: 550px; object-fit: cover; object-position: top; bottom: -30pt; left: 50%; transform: translateX(-50%);",
+  brock:  "position: absolute; z-index: 2; width: 440px; height: 460px; object-fit: cover; object-position: top; bottom: -30pt; left: 50%; transform: translateX(-50%);",
+};
+const defaultBrawlerStyle = brawlerStyles.shelly;
+const defaultBattleCard = "mythic";
+const defaultBrawler = "shelly";
+
+// The player you control (see USER_PLAYER_INDEX) is "You"; everyone else is a bot.
+const players = [
+  { brawler: "shelly", battleCard: "mythic",     name: "Bot 1" },
+  { brawler: "bull",   battleCard: "silver",     name: "Bot 2" },
+  { brawler: "brock",  battleCard: "masters",    name: "Bot 3" },
+  { brawler: "shelly", battleCard: "mars",       name: "You"   },
+  { brawler: "bull",   battleCard: "star force", name: "Bot 4" },
+  { brawler: "belle",  battleCard: "gold",       name: "Bot 5" },
+];
+
+function getPlayer(i) {
+  const p = players[i - 1] || {};
+  return {
+    brawler: p.brawler || defaultBrawler,
+    battleCard: p.battleCard || defaultBattleCard,
+    name: p.name || `Bot ${i}`,
+  };
+}
+
+function createBattleCard(player) {
+  const { brawler, battleCard } = player;
+  const style = brawlerStyles[brawler] || defaultBrawlerStyle;
+  const username = player.name;
+
+  const html = `
+    <div class="cell">
+      <div class="cardScale">
+        <div class="battleCard" style="scale: 80%; position: relative; width: 547px; height: 546px; overflow: hidden;">
+          <img class="background" src="${IMG_BATTLE_CARD}${battleCard}.webp" style="position: absolute; width: 100%; height: 100%; z-index: 1;">
+          <img src="${IMG_BRAWLER}${brawler}.webp" style="${style}">
+          <div class="progressionIcon">
+            <img src="${IMG_ELEMENT}wood.webp" style="position: absolute; z-index: 999; width: 60pt; right: 40pt; bottom: 30pt;">
+            <img src="${IMG_BRAWLER_ICON}${brawler}.webp" style="filter: opacity(60%) saturate(30%); position: absolute; width: 50pt; z-index: 1000; right: 45pt; bottom: 45pt;">
+          </div>
+        </div>
+        <div class="username+title" style="box-sizing: border-box; background-color: black; width: 405px; height: 73px; bottom: 0px; left: 55px; position: absolute; z-index: 998;">
+          <h1 class="username" style="font-size: 20pt; font-weight: 100; color: white; margin-left: 10pt; margin-top: 3pt;">${username}</h1>
+          <div style="position: absolute; right: 0; top: 2px; display: flex;">
+            <img src="${IMG_PLAYER_ICON}funnyEdgar.webp" style="width: 50pt;">
+            <img src="${IMG_PLAYER_ICON}troll.webp" style="width: 50pt;">
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  const wrapper = document.createElement('div');
+  wrapper.innerHTML = html.trim();
+  battleCards.appendChild(wrapper.firstElementChild);
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Behind the battle cards the camera scrolls from the very top of the map to the very
+// bottom, then stays there while the cards fade out
+const PAN_MS = matchStartSeconds * 1000;
+const PAN_EDGE = 0.5;   // 0.5 = camera centre travels to the map's top/bottom edge; lower = stops short
+let panZ = 0;                 // world-space camera offset along the map
+let panStart = null;
+let introStarted = false;     // the camera scroll only begins once the loading screen is gone
+let resolvePan;
+const panDone = new Promise(r => { resolvePan = r; });
+
+async function runIntro(sceneReady, panDone) {
+  const intro = document.getElementById('intro');
+  const countdownEl = document.getElementById('countdown');
+
+  // 3 ... 2 ... 1
+  for (let n = matchStartSeconds; n >= 1; n--) {
+    countdownEl.textContent = n;
+    await sleep(1000);
+  }
+
+  // Make sure the 3D map is loaded and its top-to-bottom slide has finished
+  await sceneReady;
+  await panDone;
+
+  // Quick fade out straight to the 3D map
+  intro.classList.add('fadeOut');
+  await sleep(300);
+  intro.remove();
+}
+
+for (let i = 1; i <= playersAmount; i++) createBattleCard(getPlayer(i));
+
+/* =====================================================================
+   3D MAP
+   ===================================================================== */
+const ASSET_PATH = './Assets/3d/';
+const BRAWLER_PATH = 'Brawlers/Rest/';   // brawler models: Assets/3d/Brawlers/Rest/<name>.glb
+const MAP_PATH = 'Map/';                 // Assets/3d/Map/scrapyard.glb, wall.glb, crate.glb (and bush.glb)
+const MAP_FILE = 'scrapyard.glb';
+
+const MAP_SCALE = 4.8;
+const FLOOR_WIDTH_TILES = 24.6;
+const FLOOR_FILL = 0.96;
+const ACCESSORY_SCALE = 2.5;   // grid cell size (in camera tiles); 2.5 spans the floor width
+const CAMERA_FLOOR_PAD = 1.23;
+const CAMERA_ELEVATION_DEG = 58;
+const CAMERA_FOV = 30;
+
+// Each piece is sized slightly larger than its grid cell (1.03) so neighbours overlap a hair
+// and touch with no visible gap. Raise if you still see gaps, lower if pieces clip too much.
+const WALL_SCALE = 1.03;
+const CRATE_SCALE = 1.03;
+const BUSH_SCALE = 1.03;
+
+const COLS = 21, ROWS = 33;
+
+// Vertical position of the accessory grid relative to the map floor.
+// Spacing between pieces as a fraction of their size: below 1 packs walls, crates and grass
+// closer together (they overlap slightly); the layout shrinks towards its centre.
+const ACCESSORY_SPACING = 0.93;
+const BUSH_FADE_OPACITY = 0.4;               // opacity of the grass around the player
+const BUSH_FADE_RADIUS = 1;                  // 1 = the 3x3 cells around the player (2 = 5x5, ...)
+const PLAYER_RADIUS = 0.3;                   // collision radius of the player, as a fraction of a grid cell
+// The two corner structures (the connected walls + crates in the top-right and bottom-left corners)
+// are slid out into the corners of the base map. Distances are in grid cells.
+const CORNER_SHIFT_X = 0.8;                  // sideways, towards the map's side edge
+const CORNER_SHIFT_Z = 1.25;                 // towards the map's top / bottom edge
+const ALIGN_TOP_RIGHT_CORNER = true;         // also move the mirrored top-right corner structure
+// The wall + crate structure on the side edges (left: rows 18-22, mirrored on the right) is moved sideways only,
+// so it lines up with the corner structure's edge.
+const SIDE_SHIFT_X = 0.8;                    // in grid cells, towards the map's side edge
+const ACCESSORY_OFFSET_Z = 2.4;              // in grid tiles; + moves the grid down the screen
+
+// Brawlers: players 1-3 in a row at the top, 4-6 in a row at the bottom. All distances are
+// in "camera tiles" (the unit the camera framing uses), independent of the accessory fit.
+const BRAWLER_SPACING = 4.6;                 // distance between neighbouring brawlers in a row
+const BRAWLER_Z_TOP = -29;                   // top row position along the map (negative = up the screen)
+const BRAWLER_Z_BOTTOM = 43;                 // bottom row position (positive = down the screen)
+
+// The brawler you control with WASD (index into `players`; 3 = player 4, the Shelly in the bottom row).
+// While moving it switches to its walking model: Assets/3d/Brawlers/Walking/<brawler>.glb
+const USER_PLAYER_INDEX = 3;
+const WALK_PATH = 'Brawlers/Walking/';
+const BRAWLER_HP = { shelly: 3600, bull: 5600, brock: 2400, belle: 3200 };   // number shown in the health bar
+const PLAYER_SPEED = 9;                      // camera tiles per second
+const PLAYER_BOUND_X = 23;                   // can walk within +/- this many camera tiles sideways
+const PLAYER_BOUND_Z_MIN = -36;              // top limit (camera tiles along the map)
+const PLAYER_BOUND_Z_MAX = 48;               // bottom limit
+// Camera slider (right side of the screen): bottom = normal view, top = third person behind the player.
+const CAM_SLIDER_FLIP = false;               // true = normal view at the top, third person at the bottom
+const TP_DISTANCE = 12;                      // third person: how far behind the player (camera tiles)
+const TP_HEIGHT = 9;                         // third person: camera height above the floor
+const TP_LOOK_AHEAD = 8;                     // third person: how far in front of the player the camera looks
+const TP_LOOK_HEIGHT = 3;                    // third person: height of the point the camera looks at
+const TP_FOV = 50;                           // third person: field of view (normal view uses CAMERA_FOV)
+const BRAWLER_HEIGHT = 5.4;                  // brawler height, in camera tiles
+const BRAWLER_TOP_FACING = 0;                // rotation.y (radians) for the top team; 0 = facing the bottom
+const BRAWLER_BOTTOM_FACING = Math.PI;       // bottom team faces the top
+
+const BUSHES = [
+  [3,6,7],[4,4,7],[5,4,9],[6,2,9],[7,5,8],[8,7,9],[9,7,9],[10,6,10],[11,6,11],[12,7,8],[13,7,8],
+  [3,14],[4,14],[5,14,15],[6,14,16],[7,14,18],[8,16,18],[9,16,17],[10,16,17],[11,16],[12,16],
+];
+const WALLS = [
+  [0,19,20],[1,19,20],[2,18,20],[3,20],[4,20],
+  [3,11],[4,11],[5,11],[6,11],[7,11],[8,11],[9,11],
+  [4,10],[5,10],[8,10],[9,10],
+  [5,12],[6,12],[7,12],[8,12],[9,12],[10,12],
+  [6,13],[7,13],
+  [5,8,9],
+  [11,3,4],[12,4,6],
+  [14,12,14],
+  [12,20],[13,20],[14,20],
+];
+const CRATES = [
+  [0,15,18],[1,18],
+  [3,3],[4,3],
+  [9,5],[10,5],[11,5],
+  [10,20],[11,19,20],
+  [15,13,15],
+];
+
+const GRID = Array.from({ length: ROWS }, () => Array(COLS).fill('.'));
+function place(ch, list) {
+  for (const [r, c1, c2 = c1] of list)
+    for (let c = c1; c <= c2; c++) {
+      GRID[r][c] = ch;
+      GRID[ROWS - 1 - r][COLS - 1 - c] = ch;
+    }
+}
+place('B', BUSHES);
+place('W', WALLS);
+place('C', CRATES);
+
+// Camera slider: 0 = normal view, 1 = third person (the render loop reads camSliderValue)
+let camSliderValue = 0;
+{
+  const panel = document.getElementById('camPanel');
+  const track = document.getElementById('camTrack');
+  const fill = document.getElementById('camFill');
+  const knob = document.getElementById('camKnob');
+  let dragging = false;
+  // slider position 0..1 measured from the bottom of the track; the camera value may be flipped
+  const show = pos => {
+    fill.style.height = (pos * 100) + '%';
+    knob.style.bottom = (pos * 100) + '%';
+    track.setAttribute('aria-valuenow', Math.round(camSliderValue * 100));
+  };
+  const setPos = pos => {
+    pos = Math.min(1, Math.max(0, pos));
+    camSliderValue = CAM_SLIDER_FLIP ? 1 - pos : pos;
+    show(pos);
+  };
+  const fromEvent = e => {
+    const r = track.getBoundingClientRect();           // already includes the phone's CSS scale
+    setPos(1 - (e.clientY - r.top) / r.height);
+  };
+  track.addEventListener('pointerdown', e => { dragging = true; track.setPointerCapture(e.pointerId); fromEvent(e); e.preventDefault(); });
+  track.addEventListener('pointermove', e => { if (dragging) fromEvent(e); });
+  const stop = () => { dragging = false; };
+  track.addEventListener('pointerup', stop);
+  track.addEventListener('pointercancel', stop);
+  track.addEventListener('keydown', e => {
+    const cur = CAM_SLIDER_FLIP ? 1 - camSliderValue : camSliderValue;
+    const step = e.code === 'ArrowUp' || e.code === 'ArrowRight' ? 0.05 : e.code === 'ArrowDown' || e.code === 'ArrowLeft' ? -0.05 : 0;
+    if (step) { setPos(cur + step); e.preventDefault(); }
+  });
+  setPos(0);
+  window.showCamPanel = () => panel.classList.add('show');
+}
+
+/* =====================================================================
+   LOADING PROGRESS
+   ===================================================================== */
+const progressParts = new Map();   // id -> 0..1; every part counts equally towards the bar
+const setPart = (id, f) => progressParts.set(id, Math.max(progressParts.get(id) || 0, Math.min(f, 1)));
+const progressTotal = () => {
+  let sum = 0;
+  progressParts.forEach(v => { sum += v; });
+  return progressParts.size ? sum / progressParts.size : 0;
+};
+['map', 'wall', 'crate', 'bush'].forEach(id => progressParts.set(id, 0));
+new Set(players.map(p => p.brawler)).forEach(n => progressParts.set(`brawler:${n}`, 0));
+if (players[USER_PLAYER_INDEX]) progressParts.set(`walk:${players[USER_PLAYER_INDEX].brawler}`, 0);
+progressParts.set('build', 0);
+{
+  // all the battle-card images count as one part
+  const imgs = [...document.querySelectorAll('#battleCards img')];
+  let done = 0;
+  progressParts.set('images', imgs.length ? 0 : 1);
+  const one = () => setPart('images', ++done / imgs.length);
+  imgs.forEach(img => {
+    if (img.complete) one();
+    else { img.addEventListener('load', one, { once: true }); img.addEventListener('error', one, { once: true }); }
+  });
+}
+
+async function runLoadingScreen(sceneReady) {
+  const pctEl = document.getElementById('loadingPct');
+  const fillEl = document.getElementById('loadingFill');
+  const MIN_MS = 700;                       // never flash by faster than this
+  const t0 = performance.now();
+  let shown = 0, last = t0;
+
+  await new Promise(resolve => {
+    const tick = now => {
+      const dt = Math.min((now - last) / 1000, 0.1);
+      last = now;
+      const target = progressTotal();
+      shown += (target - shown) * Math.min(1, dt * 6);          // ease towards the real progress
+      let display = Math.min(shown, Math.min(1, (now - t0) / MIN_MS));
+      const finished = target >= 1 && display >= 0.995;
+      if (finished) display = 1;
+      pctEl.textContent = Math.round(display * 100) + '%';
+      fillEl.style.width = (display * 100) + '%';
+      if (finished) resolve();
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+
+  await sceneReady;
+  await sleep(250);                         // hold on 100% for a moment
+  loadingEl.classList.add('done');          // fade out; the intro starts underneath right away
+  setTimeout(() => loadingEl.remove(), 500);
+}
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+// render resolution follows how big the phone actually appears on screen
+const pixelRatio = () => Math.max(0.5, Math.min(window.devicePixelRatio * uiScale, 1.5));
+renderer.setPixelRatio(pixelRatio());
+renderer.setSize(GAME_W, GAME_H);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+device.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x423e54);   // the phone's own background
+
+const camera = new THREE.PerspectiveCamera(CAMERA_FOV, GAME_W / GAME_H, 0.1, 5000);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a0, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+scene.add(sun.target);
+
+const loader = new GLTFLoader();
+// support compressed GLBs (Draco / Meshopt) in case the brawler exports use them
+const draco = new DRACOLoader();
+draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
+loader.setDRACOLoader(draco);
+loader.setMeshoptDecoder(MeshoptDecoder);
+const loadGltf = (name, part) => new Promise((res, rej) =>
+  loader.load(ASSET_PATH + name,
+    g => { if (part) setPart(part, 1); res(g); },
+    e => { if (part && e.lengthComputable && e.total) setPart(part, Math.min(e.loaded / e.total, 0.99)); },
+    err => { if (part) setPart(part, 1); rej(err); }));
+const load = (name, part) => loadGltf(name, part).then(g => g.scene);
+
+function normalise(model, size) {
+  const box = new THREE.Box3().setFromObject(model);
+  const dim = box.getSize(new THREE.Vector3());
+  const ctr = box.getCenter(new THREE.Vector3());
+  const holder = new THREE.Group();
+  const inner = new THREE.Group();
+  model.position.set(-ctr.x, -box.min.y, -ctr.z);
+  inner.add(model);
+  const sx = size / dim.x;
+  const sz = size / dim.z;
+  inner.scale.set(sx, (sx + sz) / 2, sz);
+  holder.add(inner);
+  holder.updateMatrixWorld(true);
+  return holder;
+}
+
+function addInstances(model, size, positions) {
+  if (!positions.length) return;
+  const holder = normalise(model, size);
+  const m = new THREE.Matrix4();
+  const t = new THREE.Matrix4();
+  holder.traverse(o => {
+    if (!o.isMesh) return;
+    const inst = new THREE.InstancedMesh(o.geometry, o.material, positions.length);
+    positions.forEach((p, i) => {
+      t.makeTranslation(p.x, p.y, p.z);
+      m.multiplyMatrices(t, o.matrixWorld);
+      inst.setMatrixAt(i, m);
+    });
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+    inst.frustumCulled = false;
+    scene.add(inst);
+  });
+}
+
+// Like addInstances, but every piece can be switched between a solid and a see-through copy.
+// Returns setFaded(i => boolean), which decides per piece (by its index in `positions`).
+function addFadeInstances(model, size, positions) {
+  const holder = normalise(model, size);
+  const t = new THREE.Matrix4();
+  const ghostOf = m => {
+    const c = m.clone();
+    c.transparent = true;
+    c.opacity = BUSH_FADE_OPACITY;
+    c.depthWrite = false;
+    return c;
+  };
+  const parts = [];
+  holder.traverse(o => {
+    if (!o.isMesh) return;
+    const mats = positions.map(p =>
+      new THREE.Matrix4().multiplyMatrices(t.makeTranslation(p.x, p.y, p.z), o.matrixWorld));
+    const solid = new THREE.InstancedMesh(o.geometry, o.material, positions.length);
+    const ghost = new THREE.InstancedMesh(o.geometry,
+      Array.isArray(o.material) ? o.material.map(ghostOf) : ghostOf(o.material), positions.length);
+    for (const inst of [solid, ghost]) {
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      inst.frustumCulled = false;
+      scene.add(inst);
+    }
+    parts.push({ solid, ghost, mats });
+  });
+  return function setFaded(isFaded) {
+    for (const part of parts) {
+      let si = 0, gi = 0;
+      for (let i = 0; i < positions.length; i++) {
+        if (isFaded(i)) part.ghost.setMatrixAt(gi++, part.mats[i]);
+        else part.solid.setMatrixAt(si++, part.mats[i]);
+      }
+      part.solid.count = si;
+      part.ghost.count = gi;
+      part.solid.instanceMatrix.needsUpdate = true;
+      part.ghost.instanceMatrix.needsUpdate = true;
+    }
+  };
+}
+
+async function init() {
+  const [map, wall, crate, bush] = await Promise.all([
+    load(MAP_PATH + MAP_FILE, 'map'), load(MAP_PATH + 'wall.glb', 'wall'), load(MAP_PATH + 'crate.glb', 'crate'),
+    load(MAP_PATH + 'bush.glb', 'bush'),
+  ]);
+
+  map.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  scene.add(map);
+  map.scale.setScalar(MAP_SCALE);
+  let box = new THREE.Box3().setFromObject(map);
+  const c = box.getCenter(new THREE.Vector3());
+  map.position.set(-c.x, 0, -c.z);
+  box = new THREE.Box3().setFromObject(map);
+  const size = box.getSize(new THREE.Vector3());
+  map.updateMatrixWorld(true);
+  const hit = new THREE.Raycaster(new THREE.Vector3(0, box.max.y + 1, 0), new THREE.Vector3(0, -1, 0))
+    .intersectObject(map, true)[0];
+  const groundY = hit ? hit.point.y : box.max.y;
+
+  const refTile = Math.min((size.x / MAP_SCALE * 0.86) / 21, (size.z / MAP_SCALE * 0.86) / 13);
+  const floorW = FLOOR_WIDTH_TILES * refTile;
+  const camTile = (floorW * FLOOR_FILL) / COLS;
+
+  // Accessory grid: cell size fitted to the map floor width (calibrated), centred on x = 0.
+  // ACCESSORY_OFFSET_Z moves the whole grid down the screen to sit on the floor.
+  const tile = camTile * ACCESSORY_SCALE;
+  const gridCX = 0, gridCZ = 0;
+  const gridW = tile * COLS;
+  const gridD = tile * ROWS;
+  const cell = tile * ACCESSORY_SPACING;   // distance between neighbouring pieces
+  const packedW = cell * COLS, packedD = cell * ROWS;
+
+  // Corner structures: every wall / crate connected to a corner cell gets slid into that corner.
+  const cornerShift = new Map();   // r * COLS + c -> [dx, dz] in world units
+  {
+    const solid = (r, c) => r >= 0 && r < ROWS && c >= 0 && c < COLS && (GRID[r][c] === 'W' || GRID[r][c] === 'C');
+    const component = (r0, c0) => {
+      const seen = new Set([r0 * COLS + c0]), queue = [[r0, c0]];
+      for (let q = 0; q < queue.length; q++) {
+        const [r, c] = queue[q];
+        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nr = r + dr, nc = c + dc, key = nr * COLS + nc;
+          if (solid(nr, nc) && !seen.has(key)) { seen.add(key); queue.push([nr, nc]); }
+        }
+      }
+      return queue;
+    };
+    const slide = (r0, c0, sx, sz) => {
+      if (!solid(r0, c0)) return;
+      component(r0, c0).forEach(([r, c]) => cornerShift.set(r * COLS + c, [sx * cell, sz * cell]));
+    };
+    slide(ROWS - 1, 0, -CORNER_SHIFT_X, +CORNER_SHIFT_Z);                       // bottom-left corner
+    if (ALIGN_TOP_RIGHT_CORNER) slide(0, COLS - 1, +CORNER_SHIFT_X, -CORNER_SHIFT_Z);   // top-right corner
+    slide(ROWS - 1 - 12, 0, -SIDE_SHIFT_X, 0);                                   // left-edge walls + crates
+    if (ALIGN_TOP_RIGHT_CORNER) slide(12, COLS - 1, +SIDE_SHIFT_X, 0);           // right-edge walls + crates
+  }
+  const cellX = (r, c) => gridCX + (c + 0.5) * cell - packedW / 2 + (cornerShift.get(r * COLS + c) || [0, 0])[0];
+  const cellZ = (r, c) => gridCZ + (r + 0.5) * cell - packedD / 2 + ACCESSORY_OFFSET_Z * tile + (cornerShift.get(r * COLS + c) || [0, 0])[1];
+
+  const spots = { W: [], C: [], B: [] };
+  const bushCells = [];   // [row, col] of every grass piece, same order as spots.B
+  for (let r = 0; r < ROWS; r++)
+    for (let col = 0; col < COLS; col++) {
+      const list = spots[GRID[r][col]];
+      if (list) list.push(new THREE.Vector3(cellX(r, col), groundY, cellZ(r, col)));
+      if (GRID[r][col] === 'B') bushCells.push([r, col]);
+    }
+  addInstances(wall, tile * WALL_SCALE, spots.W);
+  addInstances(crate, tile * CRATE_SCALE, spots.C);
+  const setBushFaded = addFadeInstances(bush, tile * BUSH_SCALE, spots.B);
+  setBushFaded(() => false);
+
+  // ---- Brawlers: 3 at the top, 3 at the bottom. Model file = "<brawler>.glb" ----
+  const uniqueBrawlers = [...new Set(players.map(p => p.brawler))];
+  const brawlerModels = {};
+  const mixers = [];
+  const clock = new THREE.Clock();
+  // prefer an idle-style clip, otherwise fall back to the first one in the file
+  const pickClip = clips =>
+    clips.find(c => /idle|rest|stand|wait|loop/i.test(c.name)) || clips[0] || null;
+  await Promise.all(uniqueBrawlers.map(async name => {
+    const url = `${ASSET_PATH}${BRAWLER_PATH}${name}.glb`;
+    try { brawlerModels[name] = await loadGltf(`${BRAWLER_PATH}${name}.glb`, `brawler:${name}`); }
+    catch (e) {
+      console.error(`[brawler] could not load ${url}`, e);
+    }
+  }));
+
+  // The user's brawler also needs its walking model
+  let walkGltf = null;
+  const userBrawlerName = players[USER_PLAYER_INDEX] && players[USER_PLAYER_INDEX].brawler;
+  if (userBrawlerName) {
+    try { walkGltf = await loadGltf(`${WALK_PATH}${userBrawlerName}.glb`, `walk:${userBrawlerName}`); }
+    catch (e) {
+      console.error(`[brawler] could not load ${ASSET_PATH}${WALK_PATH}${userBrawlerName}.glb`, e);
+    }
+  }
+
+  const IDLE_RE = /idle|rest|stand|wait|loop/i;
+  const WALK_RE = /walk|run|move/i;
+
+  // Build one brawler: clone, start an animation, measure it posed, scale to height, feet on ground
+  const makeBrawler = (gltf, clipRegex, randomStart) => {
+    const model = SkeletonUtils.clone(gltf.scene);
+    model.traverse(o => {
+      if (o.isMesh) {
+        o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m) m.side = THREE.DoubleSide; });
+      }
+    });
+    const holder = new THREE.Group();
+    holder.add(model);
+
+    const clips = gltf.animations || [];
+    const clip = clips.find(c => clipRegex.test(c.name)) || clips[0] || null;
+    let mixer = null;
+    if (clip) {
+      mixer = new THREE.AnimationMixer(model);
+      const action = mixer.clipAction(clip);
+      action.play();
+      mixer.update(0);                                       // apply frame 0 before measuring
+      if (randomStart) action.time = Math.random() * clip.duration;
+    }
+    holder.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(holder, true);  // precise = true applies skinning
+    const sz = b.getSize(new THREE.Vector3());
+    const ctr = b.getCenter(new THREE.Vector3());
+    if (!isFinite(sz.y) || sz.y <= 0) return null;
+    model.position.set(model.position.x - ctr.x, model.position.y - b.min.y, model.position.z - ctr.z);
+    holder.scale.setScalar((camTile * BRAWLER_HEIGHT) / sz.y);
+    return { holder, mixer, clip };
+  };
+
+  let user = null;
+  const brawlerRoots = [];
+  players.forEach((p, i) => {
+    const gltf = brawlerModels[p.brawler];
+    if (!gltf || i >= 6) return;
+    const idle = makeBrawler(gltf, IDLE_RE, true);
+    if (!idle) {
+      console.error(`[brawler] ${p.brawler}: model has no measurable size`);
+      return;
+    }
+
+    // rows of three: players 1-3 on top, 4-6 on the bottom, centred on the floor
+    const isTop = i < 3;
+    const root = new THREE.Group();
+    root.add(idle.holder);
+    root.position.set(
+      gridCX + ((i % 3) - 1) * BRAWLER_SPACING * camTile,
+      groundY,
+      (isTop ? BRAWLER_Z_TOP : BRAWLER_Z_BOTTOM) * camTile
+    );
+    root.rotation.y = isTop ? BRAWLER_TOP_FACING : BRAWLER_BOTTOM_FACING;
+    scene.add(root);
+    brawlerRoots[i] = root;
+    if (idle.mixer) mixers.push(idle.mixer);
+
+    if (i === USER_PLAYER_INDEX) {
+      const walk = walkGltf ? makeBrawler(walkGltf, WALK_RE, false) : null;
+      if (walk) {
+        walk.holder.visible = false;
+        root.add(walk.holder);
+        if (walk.mixer) mixers.push(walk.mixer);
+      } else if (walkGltf) {
+      }
+      user = { root, idle, walk, startZ: root.position.z, moving: false };
+    }
+  });
+
+  // ---- Name + health plates (HTML, projected over each brawler every frame) ----
+  const platesEl = document.getElementById('plates');
+  const plates = [];
+  players.forEach((p, i) => {
+    if (!brawlerRoots[i]) return;
+    const el = document.createElement('div');
+    // you = green, your teammates (same row of three) = blue, the other row = red
+    const sameTeam = (i < 3) === (USER_PLAYER_INDEX < 3);
+    el.className = 'plate' + (i === USER_PLAYER_INDEX ? ' you' : sameTeam ? ' ally' : '');
+    el.innerHTML = '<div class="plateName"></div><div class="plateBar"><div class="plateFill"></div><div class="plateHp"></div></div>';
+    el.querySelector('.plateName').textContent = p.name || `Bot ${i + 1}`;
+    const maxHp = BRAWLER_HP[p.brawler] || 3600;
+    const hp = el.querySelector('.plateHp');
+    hp.textContent = maxHp;
+    platesEl.appendChild(el);
+    plates[i] = { el, fill: el.querySelector('.plateFill'), hp, maxHp, root: brawlerRoots[i] };
+  });
+  // setBrawlerHealth(playerIndex, 0..1) updates a bar and its number (they all start full)
+  window.setBrawlerHealth = (i, f) => {
+    const pl = plates[i];
+    if (!pl) return;
+    f = Math.min(1, Math.max(0, f));
+    pl.fill.style.width = (f * 100) + '%';
+    pl.hp.textContent = Math.round(f * pl.maxHp);
+  };
+  const plateHead = new THREE.Vector3(), plateFoot = new THREE.Vector3();
+  function updatePlates() {
+    for (const pl of plates) {
+      if (!pl) continue;
+      const pos = pl.root.position;
+      plateHead.set(pos.x, pos.y + (BRAWLER_HEIGHT + 0.6) * camTile, pos.z).project(camera);
+      plateFoot.set(pos.x, pos.y, pos.z).project(camera);
+      const visible = plateHead.z < 1 && plateHead.z > -1 && Math.abs(plateHead.x) < 1.15 && Math.abs(plateHead.y) < 1.15;
+      pl.el.style.visibility = visible ? 'visible' : 'hidden';
+      if (!visible) continue;
+      const x = (plateHead.x * 0.5 + 0.5) * GAME_W;
+      const y = (-plateHead.y * 0.5 + 0.5) * GAME_H;
+      const heightPx = Math.abs(plateFoot.y - plateHead.y) * 0.5 * GAME_H;       // how tall the brawler looks on screen
+      const sc = Math.min(2, Math.max(0.7, heightPx / 80));                       // plates grow / shrink with the brawler
+      pl.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${sc.toFixed(3)})`;
+    }
+  }
+
+  // ---- WASD controls for the user's brawler ----
+  const keys = {};
+  window.addEventListener('keydown', e => { keys[e.code] = true; });
+  window.addEventListener('keyup', e => { keys[e.code] = false; });
+  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+  let controlsEnabled = false;   // switched on once the intro scroll has finished
+
+  // ---- collision with walls and crates (grid based, circle vs square) ----
+  const pieceHalf = tile * Math.max(WALL_SCALE, CRATE_SCALE) / 2;
+  const playerR = PLAYER_RADIUS * cell;
+  const cellCol = x => Math.floor((x - gridCX + packedW / 2) / cell);
+  const cellRow = z => Math.floor((z - gridCZ - ACCESSORY_OFFSET_Z * tile + packedD / 2) / cell);
+  function hitsObstacle(x, z) {
+    const c0 = cellCol(x), r0 = cellRow(z);
+    for (let r = r0 - 2; r <= r0 + 2; r++) {
+      if (r < 0 || r >= ROWS) continue;
+      for (let c = c0 - 2; c <= c0 + 2; c++) {
+        if (c < 0 || c >= COLS) continue;
+        const g = GRID[r][c];
+        if (g !== 'W' && g !== 'C') continue;
+        const px = cellX(r, c);
+        const pz = cellZ(r, c);
+        const ddx = Math.max(Math.abs(x - px) - pieceHalf, 0);
+        const ddz = Math.max(Math.abs(z - pz) - pieceHalf, 0);
+        if (ddx * ddx + ddz * ddz < playerR * playerR) return true;
+      }
+    }
+    return false;
+  }
+
+  // ---- grass around the player turns see-through ----
+  let lastFadeKey = '';
+  function updateBushFade() {
+    if (!user) return;
+    const col = cellCol(user.root.position.x), row = cellRow(user.root.position.z);
+    const key = col + ',' + row;
+    if (key === lastFadeKey) return;
+    lastFadeKey = key;
+    setBushFaded(i => Math.abs(bushCells[i][0] - row) <= BUSH_FADE_RADIUS &&
+                      Math.abs(bushCells[i][1] - col) <= BUSH_FADE_RADIUS);
+  }
+
+  function updateUser(dt) {
+    if (!user) return;
+    let dx = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);   // A / D = left / right on screen
+    let dz = (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0);   // W / S = up / down on screen
+    const moving = controlsEnabled && (dx !== 0 || dz !== 0);
+    if (moving) {
+      const len = Math.hypot(dx, dz);
+      dx /= len; dz /= len;
+      const step = PLAYER_SPEED * camTile * Math.min(dt, 0.04);   // small steps so walls can't be skipped
+      const pos = user.root.position;
+      // move one axis at a time so you slide along walls instead of sticking to them
+      const nx = THREE.MathUtils.clamp(pos.x + dx * step, -PLAYER_BOUND_X * camTile, PLAYER_BOUND_X * camTile);
+      if (!hitsObstacle(nx, pos.z)) pos.x = nx;
+      const nz = THREE.MathUtils.clamp(pos.z + dz * step, PLAYER_BOUND_Z_MIN * camTile, PLAYER_BOUND_Z_MAX * camTile);
+      if (!hitsObstacle(pos.x, nz)) pos.z = nz;
+      // turn smoothly to face the direction of travel (0 = facing down the screen)
+      const diff = Math.atan2(dx, dz) - user.root.rotation.y;
+      user.root.rotation.y += Math.atan2(Math.sin(diff), Math.cos(diff)) * Math.min(1, dt * 14);
+    }
+    if (user.walk && moving !== user.moving) {
+      user.walk.holder.visible = moving;
+      user.idle.holder.visible = !moving;
+    }
+    user.moving = moving;
+    updateBushFade();
+  }
+
+  const elev = THREE.MathUtils.degToRad(CAMERA_ELEVATION_DEG);
+  const viewW = floorW * CAMERA_FLOOR_PAD;
+  const target = new THREE.Vector3(0, groundY, 0);
+  let panRange = 0;   // how far the camera can travel up/down the map (set in frame())
+  let baseCamZ = 0, baseCamY = 0;
+  const sunOffset = new THREE.Vector3();
+  const camP0 = new THREE.Vector3(), camL0 = new THREE.Vector3(), camP1 = new THREE.Vector3(), camL1 = new THREE.Vector3();
+  let camBlend = 0;
+
+  function frame() {
+    camera.aspect = GAME_W / GAME_H;
+    const vFov = THREE.MathUtils.degToRad(CAMERA_FOV);
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+    const viewH = camTile * ROWS * Math.sin(elev) * 1.12 + camTile * 2;
+    const dist = Math.max((viewW / 2) / Math.tan(hFov / 2), (viewH / 2) / Math.tan(vFov / 2));
+    baseCamZ = Math.cos(elev) * dist;
+    baseCamY = groundY + Math.sin(elev) * dist;
+    panRange = gridD * PAN_EDGE;
+    camera.position.set(0, groundY + Math.sin(elev) * dist, baseCamZ + panZ);
+    camera.lookAt(target.x, target.y, target.z + panZ);
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(pixelRatio());
+    renderer.setSize(GAME_W, GAME_H);
+
+    const visD = (2 * dist * Math.tan(vFov / 2)) / Math.sin(elev);
+    const half = Math.max(viewW, visD) * 0.8;
+    sunOffset.set(half * 0.4, half * 1.2, half * 0.5);
+    sun.position.set(half * 0.4, groundY + half * 1.2, half * 0.5);
+    sun.target.position.copy(target);
+    const sc = sun.shadow.camera;
+    sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half;
+    sc.near = 0.1; sc.far = half * 5;
+    sc.updateProjectionMatrix();
+  }
+  frame();
+  window.addEventListener('resize', frame);
+
+  panZ = -panRange;   // start at the top of the map
+  renderer.render(scene, camera);   // warm-up: compile shaders / shadow maps while still on the loading screen
+  setPart('build', 1);
+
+  renderer.setAnimationLoop(now => {
+    const dt = Math.min(clock.getDelta(), 0.1);
+    mixers.forEach(m => m.update(dt));
+    if (introStarted && panStart === null) panStart = now;
+    const t = introStarted ? Math.min((now - panStart) / PAN_MS, 1) : 0;   // held at the top until the intro starts
+    if (t < 1) {
+      // scroll from the very top of the map to the very bottom
+      panZ = -panRange + 2 * panRange * t;
+    } else {
+      resolvePan();
+      if (!controlsEnabled) { controlsEnabled = true; window.showCamPanel(); platesEl.classList.add('show'); }
+      updateUser(dt);
+      // stay at the bottom, then follow the user's brawler as it moves up / down the map
+      const follow = user
+        ? THREE.MathUtils.clamp(panRange + (user.root.position.z - user.startZ), -panRange, panRange)
+        : panRange;
+      panZ += (follow - panZ) * Math.min(1, dt * 6);
+    }
+    // blend from the normal overhead view to a third-person camera behind the player
+    camBlend += (camSliderValue - camBlend) * Math.min(1, dt * 8);
+    const k = camBlend * camBlend * (3 - 2 * camBlend);
+    camP0.set(0, baseCamY, baseCamZ + panZ);
+    camL0.set(target.x, target.y, target.z + panZ);
+    let fov = CAMERA_FOV;
+    if (k > 0.001 && user) {
+      const up = user.root.position;
+      camP1.set(up.x, groundY + TP_HEIGHT * camTile, up.z + TP_DISTANCE * camTile);
+      camL1.set(up.x, groundY + TP_LOOK_HEIGHT * camTile, up.z - TP_LOOK_AHEAD * camTile);
+      camera.position.lerpVectors(camP0, camP1, k);
+      camL0.lerp(camL1, k);
+      fov = CAMERA_FOV + (TP_FOV - CAMERA_FOV) * k;
+    } else {
+      camera.position.copy(camP0);
+    }
+    if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    camera.lookAt(camL0);
+    // keep the sun's shadow box on whatever the camera is looking at
+    sun.target.position.set(camL0.x, groundY, camL0.z);
+    sun.position.set(camL0.x + sunOffset.x, groundY + sunOffset.y, camL0.z + sunOffset.z);
+    camera.updateMatrixWorld();
+    updatePlates();
+    renderer.render(scene, camera);
+  });
+}
+
+/* =====================================================================
+   START: load the map in the background while the intro plays
+   ===================================================================== */
+const sceneReady = init().catch(err => {
+  console.error('3D map failed to load:', err);
+  progressParts.forEach((v, k) => progressParts.set(k, 1));   // don't hang on the loading screen
+  resolvePan();
+});
+// loading screen first, then the battle cards + countdown + camera scroll
+runLoadingScreen(sceneReady).then(() => {
+  introStarted = true;
+  runIntro(sceneReady, panDone);
+});
+</script>
+</body>
+</html>
